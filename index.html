@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Jōban Line Ridership – Staircase Viz</title>
+<style>
+  /* ================= FONTS: apply NTLG everywhere ================= */
+  @font-face {
+    font-family: "NTLG-DB";
+    src: local("nintendo_NTLG-DB_001"),
+         url("./nintendo_NTLG-DB_001.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+  }
+  *{ box-sizing:border-box; font-family:"NTLG-DB", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans JP", "Noto Sans CJK SC", "Noto Sans CJK JP", sans-serif; }
+  html,body{ height:100%; margin:0; }
+
+  /* ================= THEME (no rounded corners) ================= */
+  :root{
+    --bg1:#0a1022;   /* dark gradient start */
+    --bg2:#073642;   /* deep blue-green */
+    --bg3:#004b5f;   /* cyan-teal */
+    --panel:#121625;
+    --ink:#e9edf6;
+    --muted:#aab0bf;
+    --bar:#6f7cff;        /* default bar */
+    --barAlt:#4851c9;
+    --barText:#ffffff;    /* numbers inside bars (non-top3) */
+    --grid:#232a44;
+
+    /* Top-3 colors */
+    --c1:#ffd54a;  /* gold */
+    --c2:#c9d0d8;  /* silver */
+    --c3:#cd8a58;  /* bronze */
+
+    /* Outside (escaping) label color for dark theme */
+    --valOutside:#ffffff;
+
+    --gap:10px;
+    --row-h:34px;
+    --escape-pad:110px; /* right reserve so escaping labels never cut off */
+  }
+  [data-theme="light"]{
+    --bg1:#f0f7ff;  /* light gradient start */
+    --bg2:#d9f0ff;  /* pale cyan */
+    --bg3:#d7fff3;  /* seafoam */
+    --panel:#ffffff;
+    --ink:#0a0c12;
+    --muted:#5a6272;
+    --bar:#3b53ff;
+    --barAlt:#6a7aff;
+    --barText:#0e1116;    /* dark text inside bars on light theme */
+    --grid:#e6e9f2;
+
+    /* Top-3 unchanged, but make outside label dark for contrast on light bg */
+    --valOutside:#0a0c12;
+
+    --escape-pad:120px;
+  }
+
+  /* Full-bleed animated gradient background */
+  body{
+    background: linear-gradient(135deg, var(--bg1), var(--bg2), var(--bg3));
+    background-size: 300% 300%;
+    animation: gradShift 18s ease-in-out infinite;
+    color:var(--ink);
+  }
+  @keyframes gradShift{
+    0%{ background-position:0% 50%; }
+    50%{ background-position:100% 50%; }
+    100%{ background-position:0% 50%; }
+  }
+
+  /* Content container scales; background stays full width */
+  .wrap{
+    max-width:1080px;
+    margin:0 auto;
+    padding:18px 16px 48px;
+  }
+
+  .hdr{
+    display:flex;
+    align-items:flex-end;
+    justify-content:space-between;
+    gap:12px;
+    margin-bottom:14px;
+  }
+  .title{ font-size:20px; color:var(--ink); font-weight:400; }
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--grid);
+    padding:12px;
+    overflow:visible; /* let escaping labels show */
+  }
+
+  .controls{
+    display:flex;
+    flex-wrap:wrap;
+    gap:10px;
+    margin-bottom:10px;
+  }
+  label.ctrl{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    color:var(--muted);
+    font-weight:400;
+  }
+  select, .pill, .tbtn{
+    height:36px;
+    padding:8px 10px;
+    border:1px solid var(--grid);
+    background:#0f1320;
+    color:var(--ink);
+    appearance:none;
+    outline:none;
+    font-weight:400;
+  }
+  [data-theme="light"] select, [data-theme="light"] .pill, [data-theme="light"] .tbtn{
+    background:#f7f8fd;
+  }
+
+  .scope{ display:flex; gap:6px; flex-wrap:wrap; }
+  .pill{
+    cursor:pointer;
+    user-select:none;
+  }
+  .pill[data-active="true"]{
+    background:#1b2241;
+    color:#e8ecff;
+    border-color:#2f3768;
+  }
+  [data-theme="light"] .pill[data-active="true"]{
+    background:#eaeefe;
+    color:#1c2252;
+    border-color:#c4cdfc;
+  }
+
+  .tbtn{ cursor:pointer; }
+  .toggles{ display:flex; gap:6px; flex-wrap:wrap; margin-left:auto; }
+  .toggle{
+    cursor:pointer; padding:8px 10px; border:1px solid var(--grid);
+    background:#0f1320; color:var(--ink);
+  }
+  [data-theme="light"] .toggle{ background:#f7f8fd; }
+  .toggle[data-on="true"]{
+    background:#1b2241; color:#e8ecff; border-color:#2f3768;
+  }
+  [data-theme="light"] .toggle[data-on="true"]{
+    background:#eaeefe; color:#1c2252; border-color:#c4cdfc;
+  }
+
+  /* ================= CHART ================= */
+  .chart{
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    padding-right: var(--escape-pad); /* make room for escaping labels */
+  }
+  .row{
+    display:grid;
+    grid-template-columns: 190px 1fr;
+    align-items:center;
+    min-height:var(--row-h);
+    padding:2px 0;
+    opacity:0;
+    transform:translateX(-8px);
+    animation:fadeRight 520ms ease forwards;
+    border-bottom:1px dashed var(--grid);
+  }
+  .rank{
+    color:var(--muted);
+    margin-right:8px;
+    min-width:32px;
+    text-align:right;
+    font-weight:400;
+  }
+  .label{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    color:var(--ink);
+    font-weight:400;
+  }
+  .name{
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    max-width:calc(100% - 40px);
+    font-weight:400;
+  }
+
+  .barWrap{
+    position:relative;
+    width:100%;
+    height:var(--row-h);
+    background:#0e1322;
+    border:1px solid var(--grid);
+    overflow:visible;
+    padding-right: var(--escape-pad);
+  }
+  [data-theme="light"] .barWrap{ background:#eef1ff; }
+
+  .barFill{
+    position:absolute;
+    top:0;left:0;
+    height:100%;
+    background:var(--bar);
+    border-right:1px solid var(--grid);
+  }
+  .barFill.seg2{ background:var(--barAlt); }
+
+  /* Top-3 colored bars */
+  .rank-1 .barFill{ background:var(--c1); }
+  .rank-2 .barFill{ background:var(--c2); }
+  .rank-3 .barFill{ background:var(--c3); }
+
+  .val{
+    position:absolute;
+    right:8px; top:50%;
+    transform:translateY(-50%);
+    color:var(--barText);
+    white-space:nowrap;
+    pointer-events:none;
+    font-size:14px;
+    font-weight:400;
+    text-shadow: none;
+  }
+
+  /* Top-3 escaping labels: positioned at bar end, half in/out */
+  .val.outside{
+    left:0; right:auto;             /* JS will set left:% = bar width */
+    transform: translate(-50%,-50%) rotate(-7deg);
+    color: var(--valOutside);
+    font-size: clamp(12px, 3.8vw, 16px);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.25);
+  }
+
+  @keyframes fadeRight{
+    from{ opacity:0; transform:translateX(-8px); }
+    to{ opacity:1; transform:translateX(0); }
+  }
+
+  .tooltip {
+    position: fixed;
+    display: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+    background: var(--panel);
+    border: 1px solid var(--grid);
+    padding: 4px 8px;
+    color: var(--ink);
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  /* ======= Responsive ======= */
+  @media (max-width:960px){
+    .row{ grid-template-columns: 160px 1fr; }
+  }
+  @media (max-width:760px){
+    .row{ grid-template-columns: 1fr; gap:6px; }
+    .label{ justify-content:space-between; }
+    .barWrap{ height:30px; }
+    :root{ --escape-pad: 160px; } /* extra for mobile so labels never cut */
+  }
+  @media (max-width:420px){
+    :root{ --escape-pad: 200px; }
+  }
+  @media (prefers-reduced-motion: reduce){
+    .row{ animation:none; opacity:1; transform:none; }
+    body{ animation:none; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr">
+      <div class="title" id="title">Jōban Line Ridership</div>
+      <!-- subtitle removed by request -->
+    </div>
+
+    <div class="panel">
+      <div class="controls">
+        <label class="ctrl">
+          <span id="lblLang">Language</span>
+          <select id="langSel" aria-label="Language">
+            <option value="en">English</option>
+            <option value="zh">中文</option>
+            <option value="ja">日本語</option>
+          </select>
+        </label>
+
+        <div class="scope" role="group" aria-label="Scope">
+          <div class="pill" data-scope="all"   data-active="true"  id="pillAll">All</div>
+          <div class="pill" data-scope="main"  data-active="false" id="pillMain">Main Line (Nippori–Iwanuma)</div>
+          <div class="pill" data-scope="mito"  data-active="false" id="pillMito">Mito Branch (Fujishiro–Shinchi)</div>
+        </div>
+
+        <label class="ctrl" style="margin-left:auto;">
+          <span id="lblYear">Year</span>
+          <select id="yearSel" aria-label="Year"></select>
+        </label>
+
+        <button class="tbtn" id="themeBtn" title="Toggle theme">
+          <span id="themeLabel">Dark</span>
+        </button>
+
+        <div class="toggles">
+          <div class="toggle" id="toggleLocal" data-on="false" title="Filter out Jōban Local stations">Jōban Local</div>
+        </div>
+      </div>
+
+      <div id="chart" class="chart" aria-live="polite"></div>
+    </div>
+  </div>
+  <div id="tooltip" class="tooltip"></div>
+
+<script>
+/* ================= I18N ================= */
+const UI = {
+  en:{
+    title:"Jōban Line Ridership",
+    lang:"Language",
+    year:"Year",
+    scopeAll:"All",
+    scopeMain:"Main Line (Nippori–Iwanuma)",
+    scopeMito:"Mito Branch (Fujishiro–Shinchi)",
+    themeDark:"Dark",
+    themeLight:"Light",
+    togLocal:"Jōban Local",
+    non_reg: "Non-pass",
+    reg: "Pass"
+  },
+  zh:{
+    title:"常磐线客流量",
+    lang:"语言",
+    year:"年份",
+    scopeAll:"所有车站",
+    scopeMain:"主线（日暮里–岩沼）",
+    scopeMito:"水户支社（藤代–新地）",
+    themeDark:"深色",
+    themeLight:"浅色",
+    togLocal:"常磐各站（在来本）",
+    non_reg: "非定期",
+    reg: "定期"
+  },
+  ja:{
+    title:"常磐線 乗降人員",
+    lang:"言語",
+    year:"年度",
+    scopeAll:"全駅",
+    scopeMain:"本線（日暮里–岩沼）",
+    scopeMito:"水戸支社（藤代–新地）",
+    themeDark:"ダーク",
+    themeLight:"ライト",
+    togLocal:"常磐各駅停車",
+    non_reg: "定期外",
+    reg: "定期"
+  }
+};
+
+/* ================= Data =================
+   values:{2017:...}  Extend with future years.
+   reference:true -> excluded by default.
+*/
+function S(id, names, seg, values, reference=false){
+  return {id, names, seg, values, reference};
+}
+
+const stations = [
+  // local = Jōban Local Line (local tracks area, incl. Ayase terminus zone)
+  S("kitasenju",   {ja:"北千住駅",        en:"Kita-Senju",       zh:"北千住"},                 {main:true,  mito:false, local:true},  {2017:217838, 2024: {non_reg: 61041, reg: 137690, total: 198732, company_rank: 10}}),
+  S("kashiwa",     {ja:"柏駅",            en:"Kashiwa",          zh:"柏"},                     {main:true,  mito:false, local:true},  {2017:125354, 2024: {non_reg: 41073, reg: 75969, total: 117042, company_rank: 25}}),
+  S("nippori",     {ja:"日暮里駅",        en:"Nippori",          zh:"日暮里"},                 {main:true,  mito:false, local:true},  {2017:113468, 2024: {non_reg: 51756, reg: 55321, total: 107077, company_rank: 28}}),
+  S("matsudo",     {ja:"松戸駅",          en:"Matsudo",          zh:"松户"},                   {main:true,  mito:false, local:true},  {2017:100831, 2024: {non_reg: 31096, reg: 58583, total: 89679, company_rank: 41}}),
+  S("kanamachi",   {ja:"金町駅",          en:"Kanamachi",        zh:"金町"},                   {main:true,  mito:false, local:true},  {2017:51615, 2024: {non_reg: 17300, reg: 32398, total: 49698, company_rank: 92}}),
+  S("kameari",     {ja:"亀有駅",          en:"Kameari",          zh:"龟有"},                   {main:true,  mito:false, local:true},  {2017:42020, 2024: {non_reg: 15193, reg: 24716, total: 39909, company_rank: 103}}),
+  S("shinmatsudo", {ja:"新松戸駅",        en:"Shin-Matsudo",     zh:"新松户"},                 {main:true,  mito:false, local:true},  {2017:39015, 2024: {non_reg: 14774, reg: 21395, total: 36169, company_rank: 113}}),
+  S("minamikashiwa",{ja:"南柏駅",         en:"Minami-Kashiwa",   zh:"南柏"},                   {main:true,  mito:false, local:true},  {2017:32668, 2024: {non_reg: 10345, reg: 20181, total: 30526, company_rank: 134}}),
+  S("abiko",       {ja:"我孫子駅",        en:"Abiko",            zh:"我孙子"},                  {main:true,  mito:false, local:true},  {2017:31172, 2024: {non_reg: 9070, reg: 19685, total: 28755, company_rank: 140}}),
+  // Mito branch stations (and some main north of Toride)
+  S("mito",        {ja:"水戸駅",          en:"Mito",             zh:"水户"},                   {main:false, mito:true,  local:false}, {2017:30148, 2024: {non_reg: 9967, reg: 17251, total: 27218, company_rank: 148}}),
+  S("toride",      {ja:"取手駅",          en:"Toride",           zh:"取手"},                   {main:true,  mito:false, local:true},  {2017:27741, 2024: {non_reg: 6684, reg: 17190, total: 23874, company_rank: 157}}),
+  S("mabashi",     {ja:"馬橋駅",          en:"Mabashi",          zh:"马桥"},                   {main:true,  mito:false, local:true},  {2017:25603, 2024: {non_reg: 7440, reg: 16112, total: 23552, company_rank: 161}}),
+  S("kitakogane",  {ja:"北小金駅",        en:"Kita-Kogane",      zh:"北小金"},                 {main:true,  mito:false, local:true},  {2017:24552, 2024: {non_reg: 7208, reg: 14507, total: 21715, company_rank: 172}}),
+  S("kitamatsudo", {ja:"北松戸駅",        en:"Kita-Matsudo",     zh:"北松户"},                 {main:true,  mito:false, local:true},  {2017:21667, 2024: {non_reg: 6321, reg: 13752, total: 20073, company_rank: 185}}),
+  S("tennodai",    {ja:"天王台駅",        en:"Tennōdai",         zh:"天王台"},                 {main:true,  mito:false, local:true},  {2017:19633, 2024: {non_reg: 4710, reg: 11573, total: 16283, company_rank: 215}}),
+  S("kitakashiwa", {ja:"北柏駅",          en:"Kita-Kashiwa",     zh:"北柏"},                   {main:true,  mito:false, local:true},  {2017:19473, 2024: {non_reg: 4967, reg: 12415, total: 17382, company_rank: 202}}),
+  S("minamisenju", {ja:"南千住駅",        en:"Minami-Senju",     zh:"南千住"},                 {main:true,  mito:false, local:true},  {2017:16990, 2024: {non_reg: 6556, reg: 10530, total: 17086, company_rank: 207}}),
+  S("tsuchiura",   {ja:"土浦駅",          en:"Tsuchiura",        zh:"土浦"},                   {main:false, mito:true,  local:false}, {2017:16004, 2024: {non_reg: 5241, reg: 9134, total: 14375, company_rank: 230}}),
+  S("ayase",       {ja:"綾瀬駅",          en:"Ayase",            zh:"绫濑"},                   {main:true,  mito:false, local:true},  {2017:14433, 2024: {non_reg: 4800, reg: 7841, total: 12641, company_rank: 247}}),
+  S("katsuta",     {ja:"勝田駅",          en:"Katsuta",          zh:"胜田"},                   {main:false, mito:true,  local:false}, {2017:13383, 2024: {non_reg: 4250, reg: 7885, total: 12135, company_rank: 253}}),
+  S("ryugasakishi",{ja:"龍ケ崎市駅",      en:"Ryūgasakishi",     zh:"龙崎市"},                 {main:false, mito:true,  local:false}, {2017:12995, 2024: {non_reg: 3155, reg: 7324, total: 10479, company_rank: 272}}),
+  S("ushiku",      {ja:"牛久駅",          en:"Ushiku",           zh:"牛久"},                   {main:false, mito:true,  local:false}, {2017:12895, 2024: {non_reg: 3167, reg: 7847, total: 11014, company_rank: 270}}),
+  S("hitachi",     {ja:"日立駅",          en:"Hitachi",          zh:"日立"},                   {main:false, mito:true,  local:false}, {2017:11317, 2024: {non_reg: 2242, reg: 6542, total: 8784, company_rank: 294}}),
+  S("mikawashima", {ja:"三河島駅",        en:"Mikawashima",      zh:"三河岛"},                 {main:true,  mito:false, local:true},  {2017:11307, 2024: {non_reg: 4414, reg: 7687, total: 12101, company_rank: 254}}),
+  S("omika",       {ja:"大甕駅",          en:"Ōmika",            zh:"大甕"},                   {main:false, mito:true,  local:false}, {2017:9522, 2024: {non_reg: 1603, reg: 6840, total: 8443, company_rank: 303}}),
+  S("arakawaoki",  {ja:"荒川沖駅",        en:"Arakawaoki",       zh:"荒川沖"},                 {main:false, mito:true,  local:false}, {2017:8230, 2024: {non_reg: 2426, reg: 4956, total: 7382, company_rank: 325}}),
+  S("iwanuma",     {ja:"岩沼駅",          en:"Iwanuma",          zh:"岩沼"},                   {main:true,  mito:false, local:false}, {2017:7205, 2024: {non_reg: 1709, reg: 4990, total: 6699, company_rank: 334}}),
+  S("hitachitaga", {ja:"常陸多賀駅",      en:"Hitachi-Taga",     zh:"常陸多賀"},               {main:false, mito:true,  local:false}, {2017:7004, 2024: {non_reg: 1327, reg: 4238, total: 5565, company_rank: 353}}),
+  S("hitachino",   {ja:"ひたち野うしく駅", en:"Hitachino-Ushiku", zh:"常陆野牛久"},             {main:false, mito:true,  local:false}, {2017:6885, 2024: {non_reg: 1968, reg: 4551, total: 6519, company_rank: 336}}),
+  S("fujishiro",   {ja:"藤代駅",          en:"Fujishiro",        zh:"藤代"},                   {main:false, mito:true,  local:false}, {2017:6478, 2024: {non_reg: 1562, reg: 3802, total: 5364, company_rank: 363}}),
+  // references (excluded by default)
+  S("ueno",        {ja:"上野駅",          en:"Ueno",             zh:"上野"},                   {main:true,  mito:false, local:false}, {2017:187536, 2024: {non_reg: 100106, reg: 69935, total: 170041, company_rank: 13}}, true),
+  S("sendai",      {ja:"仙台駅",          en:"Sendai",           zh:"仙台"},                   {main:true,  mito:false, local:false}, {2017:89505, 2024: {non_reg: 48367, reg: 44552, total: 92919, company_rank: 37}},  true),
+];
+
+/* ================= STATE ================= */
+let currentLang = localStorage.getItem("rid_lang") || "en";
+let currentScope = localStorage.getItem("rid_scope") || "all"; // all | main | mito
+let currentYear = null;
+let currentTheme = localStorage.getItem("rid_theme") || "auto"; // auto|dark|light
+let hideLocal = (localStorage.getItem("rid_hide_local") || "false") === "true";
+
+const $  = sel => document.querySelector(sel);
+const chart    = $("#chart");
+const yearSel  = $("#yearSel");
+const langSel  = $("#langSel");
+const pills    = [...document.querySelectorAll(".pill")];
+const themeBtn = $("#themeBtn");
+const themeLabel = $("#themeLabel");
+const toggleLocal = $("#toggleLocal");
+const tooltip = $("#tooltip");
+
+/* ================= INIT ================= */
+function initYears(){
+  const years = new Set();
+  stations.forEach(s=>Object.keys(s.values).forEach(y=>years.add(+y)));
+  const sorted = [...years].sort((a,b)=>a-b);
+  yearSel.innerHTML = sorted.map(y=>`<option value="${y}">${y}</option>`).join("");
+  currentYear = +localStorage.getItem("rid_year") || (sorted.at(-1) ?? 2017);
+  if(!sorted.includes(currentYear)) currentYear = sorted.at(-1);
+  yearSel.value = currentYear;
+}
+
+function setLang(lang){
+  currentLang = lang;
+  const L = UI[lang];
+  $("#title").textContent = L.title;
+  $("#lblLang").textContent = L.lang;
+  $("#lblYear").textContent = L.year;
+  $("#pillAll").textContent  = L.scopeAll;
+  $("#pillMain").textContent = L.scopeMain;
+  $("#pillMito").textContent = L.scopeMito;
+  $("#toggleLocal").textContent = L.togLocal;
+  themeLabel.textContent = (getTheme() === "light") ? L.themeLight : L.themeDark;
+  langSel.value = lang;
+  localStorage.setItem("rid_lang", lang);
+}
+
+function getTheme(){
+  if(currentTheme === "auto"){
+    const prefersLight = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches;
+    return prefersLight ? "light" : "dark";
+  }
+  return currentTheme;
+}
+function applyTheme(){
+  document.documentElement.setAttribute("data-theme", currentTheme);
+  themeLabel.textContent = (getTheme() === "light") ? UI[currentLang].themeLight : UI[currentLang].themeDark;
+}
+
+/* Format number by locale */
+function fmt(n){
+  const locale = (currentLang==="zh") ? "zh-CN" : (currentLang==="ja" ? "ja-JP" : "en-US");
+  return Number(n).toLocaleString(locale);
+}
+
+/* Get display name, remove '駅' for Japanese */
+function stationName(s){
+  if(currentLang==="ja"){
+    return (s.names.ja || "").replace(/駅$/,'');
+  }
+  return s.names[currentLang] || s.names.ja || "";
+}
+
+function filterScope(s){
+  if(s.reference) return false;
+  if(hideLocal && s.seg.local) return false;
+  if(currentScope==="all") return true;
+  if(currentScope==="main") return s.seg.main && !s.seg.mito;
+  if(currentScope==="mito") return !!s.seg.mito;
+  return true;
+}
+
+function render(){
+  // active pill UI
+  pills.forEach(x=>x.setAttribute("data-active", String(x.getAttribute("data-scope")===currentScope)));
+  toggleLocal.setAttribute("data-on", String(hideLocal));
+
+  // rows
+  const rows = stations
+    .filter(filterScope)
+    .map(s=>{
+      const entry = s.values[currentYear];
+      const val = (typeof entry === "object") ? entry.total : entry;
+      return (val!=null) ? { ...s, val, entry } : null;
+    })
+    .filter(Boolean)
+    .sort((a,b)=>b.val - a.val);
+
+  chart.innerHTML = "";
+
+  if(rows.length===0){
+    chart.innerHTML = `<div style="color:var(--muted)">No data for ${currentYear}.</div>`;
+    return;
+  }
+
+  const max = rows[0].val;
+
+  rows.forEach((s, i)=>{
+    const row = document.createElement("div");
+    row.className = "row" + (i<3 ? ` rank-${i+1}` : "");
+    row.style.animationDelay = `${Math.min(i*18, 400)}ms`;
+
+    // LEFT: rank + station name
+    const left = document.createElement("div");
+    left.className = "label";
+
+    const lineRank = i + 1;
+    const compRank = s.entry?.company_rank ?? null;
+    const rank = document.createElement("span");
+    rank.className = "rank";
+    rank.textContent = compRank ? `${lineRank} (${compRank})` : lineRank;
+
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = stationName(s);
+
+    left.append(rank, name);
+
+    // RIGHT: bar
+    const right = document.createElement("div");
+    right.className = "barWrap";
+
+    const totalPct = (s.val / max * 100).toFixed(3);
+    const isTop3 = i < 3;
+
+    const valLabel = document.createElement("div");
+    if(isTop3){
+      valLabel.className = "val outside";
+      valLabel.style.left = totalPct + "%";
+    } else {
+      valLabel.className = "val";
+    }
+    valLabel.textContent = fmt(s.val);
+
+    if (typeof s.entry === "object") {
+      const nonPct = (s.entry.non_reg / max * 100).toFixed(3);
+      const regPct = (s.entry.reg / max * 100).toFixed(3);
+
+      const bar1 = document.createElement("div");
+      bar1.className = "barFill seg1";
+      bar1.style.width = nonPct + "%";
+      bar1.dataset.label = "non_reg";
+      bar1.dataset.value = s.entry.non_reg;
+      bar1.addEventListener("mouseover", handleHover);
+      bar1.addEventListener("mousemove", handleMove);
+      bar1.addEventListener("mouseout", handleOut);
+
+      const bar2 = document.createElement("div");
+      bar2.className = "barFill seg2";
+      bar2.style.left = nonPct + "%";
+      bar2.style.width = regPct + "%";
+      bar2.dataset.label = "reg";
+      bar2.dataset.value = s.entry.reg;
+      bar2.addEventListener("mouseover", handleHover);
+      bar2.addEventListener("mousemove", handleMove);
+      bar2.addEventListener("mouseout", handleOut);
+
+      right.append(bar1, bar2, valLabel);
+    } else {
+      const bar = document.createElement("div");
+      bar.className = "barFill";
+      bar.style.width = totalPct + "%";
+      right.append(bar, valLabel);
+    }
+
+    row.append(left, right);
+    chart.appendChild(row);
+  });
+}
+
+const handleHover = (e) => {
+  const t = e.target;
+  const label = UI[currentLang][t.dataset.label];
+  const num = t.dataset.value;
+  tooltip.textContent = `${label}: ${fmt(num)}`;
+  tooltip.style.display = "block";
+  tooltip.style.opacity = "1";
+  handleMove(e);
+};
+
+const handleMove = (e) => {
+  tooltip.style.left = `${e.pageX + 10}px`;
+  tooltip.style.top = `${e.pageY + 20}px`;
+};
+
+const handleOut = () => {
+  tooltip.style.opacity = "0";
+  setTimeout(() => { tooltip.style.display = "none"; }, 200);
+};
+
+/* ================= EVENTS ================= */
+langSel.addEventListener("change", ()=>{
+  setLang(langSel.value);
+  render();
+});
+
+yearSel.addEventListener("change", ()=>{
+  currentYear = +yearSel.value;
+  localStorage.setItem("rid_year", currentYear);
+  render();
+});
+
+pills.forEach(p=>{
+  p.addEventListener("click", ()=>{
+    currentScope = p.getAttribute("data-scope");
+    localStorage.setItem("rid_scope", currentScope);
+    render();
+  });
+});
+
+themeBtn.addEventListener("click", ()=>{
+  // cycle: auto -> light -> dark -> auto
+  const order = ["auto","light","dark"];
+  const next = order[(order.indexOf(currentTheme)+1)%order.length];
+  currentTheme = next;
+  localStorage.setItem("rid_theme", currentTheme);
+  applyTheme();
+});
+
+toggleLocal.addEventListener("click", ()=>{
+  hideLocal = !hideLocal;
+  localStorage.setItem("rid_hide_local", String(hideLocal));
+  render();
+});
+
+/* ================= BOOT ================= */
+(function boot(){
+  if(!localStorage.getItem("rid_theme")) currentTheme = "auto";
+  applyTheme();
+  initYears();
+  setLang(currentLang);
+  render();
+
+  if (window.matchMedia) {
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    mq.addEventListener?.("change", ()=>{ if(currentTheme==="auto"){ applyTheme(); } });
+  }
+})();
+</script>
+</body>
+</html>
